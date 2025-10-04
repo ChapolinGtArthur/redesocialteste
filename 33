@@ -1,0 +1,42 @@
+import { User } from 'lucide-react';
+import { cn } from '@/lib/utils';
+
+interface AvatarProps {
+  src: string | null | undefined;
+  alt: string;
+  className?: string;
+  size?: 'sm' | 'md' | 'lg' | 'xl';
+}
+
+const sizeClasses = {
+  sm: 'h-8 w-8',
+  md: 'h-10 w-10',
+  lg: 'h-16 w-16',
+  xl: 'h-24 w-24',
+};
+
+const Avatar = ({ src, alt, className, size = 'md' }: AvatarProps) => {
+  if (!src) {
+    return (
+      <div
+        className={cn(
+          'flex items-center justify-center rounded-full bg-gray-200 text-gray-500',
+          sizeClasses[size],
+          className
+        )}
+      >
+        <User className="h-1/2 w-1/2" />
+      </div>
+    );
+  }
+
+  return (
+    <img
+      src={src}
+      alt={alt}
+      className={cn('rounded-full object-cover', sizeClasses[size], className)}
+    />
+  );
+};
+
+export default Avatar;

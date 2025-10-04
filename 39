@@ -1,0 +1,44 @@
+import { Comment as CommentType } from '@/types';
+import { formatDistanceToNow } from 'date-fns';
+import { ptBR } from 'date-fns/locale';
+import Avatar from '@/components/ui/Avatar';
+import { Link } from 'react-router-dom';
+import { useAuth } from '@/contexts/AuthContext';
+import Button from '@/components/ui/Button';
+import { Trash2 } from 'lucide-react';
+
+interface CommentProps {
+    comment: CommentType;
+    onDelete: (commentId: string) => void;
+}
+
+const Comment = ({ comment, onDelete }: CommentProps) => {
+    const { user } = useAuth();
+    return (
+        <div className="flex gap-4 py-4">
+            <Link to={`/perfil/${comment.profiles.id}`}>
+                <Avatar src={comment.profiles.avatar_url} alt={comment.profiles.nome} size="md" />
+            </Link>
+            <div className="flex-1">
+                <div className="flex items-center justify-between">
+                    <div>
+                        <Link to={`/perfil/${comment.profiles.id}`} className="font-bold hover:underline">
+                            {comment.profiles.nome}
+                        </Link>
+                        <span className="text-xs text-gray-500 ml-2">
+                            {formatDistanceToNow(new Date(comment.created_at), { addSuffix: true, locale: ptBR })}
+                        </span>
+                    </div>
+                    {user?.id === comment.author_id && (
+                        <Button variant="ghost" size="icon" onClick={() => onDelete(comment.id)}>
+                            <Trash2 className="h-4 w-4 text-red-500" />
+                        </Button>
+                    )}
+                </div>
+                <p className="text-gray-800 mt-1">{comment.text}</p>
+            </div>
+        </div>
+    );
+};
+
+export default Comment;

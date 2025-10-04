@@ -1,0 +1,140 @@
+import { useEffect, useState } from 'react';
+import { useParams, useNavigate } from 'react-router-dom';
+import { supabase } from '@/lib/supabase';
+import { useAuth } from '@/contexts/AuthContext';
+import { Post as PostType, Comment as CommentType } from '@/types';
+import { toast } from 'sonner';
+import Spinner from '@/components/ui/Spinner';
+import PostCard from '@/components/posts/PostCard';
+import Comment from '@/components/posts/Comment';
+import { Card, CardContent } from '@/components/ui/Card';
+import Textarea from '@/components/ui/Textarea';
+import Button from '@/components/ui/Button';
+
+const PostDetail = () => {
+  const { id } = useParams<{ id: string }>();
+  const { user } = useAuth();
+  const navigate = useNavigate();
+  const [post, setPost] = useState<PostType | null>(null);
+  const [comments, setComments] = useState<CommentType[]>([]);
+  const [newComment, setNewComment] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [commentLoading, setCommentLoading] = useState(false);
+
+  const fetchPostAndComments = async () => {
+    if (!id) {
+      navigate('/');
+      return;
+    }
+    setLoading(true);
+
+    const { data: postData, error: postError } = await supabase
+      .from('posts')
+      .select(`*, profiles (id, nome, avatar_url), likes (user_id), comentarios (id)`)
+      .eq('id', id)
+      .single();
+
+    if (postError || !postData) {
+      toast.error('Post não encontrado.');
+      navigate('/');
+      return;
+    }
+    setPost(postData as PostType);
+
+    const { data: commentsData, error: commentsError } = await supabase
+      .from('comentarios')
+      .select(`*, profiles (id, nome, avatar_url)`)
+      .eq('post_id', id)
+      .order('created_at', { ascending: true });
+
+    if (commentsError) toast.error('Erro ao carregar comentários.');
+    else setComments(commentsData as CommentType[]);
+
+    setLoading(false);
+  };
+
+  useEffect(() => {
+    fetchPostAndComments();
+  }, [id, navigate]);
+
+  const handlePostDeleted = () => {
+    toast.success('Post excluído, redirecionando para o feed.');
+    navigate('/');
+  };
+
+  const handleCommentSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newComment.trim() || !user || !id) return;
+
+    setCommentLoading(true);
+    const { data, error } = await supabase
+      .from('comentarios')
+      .insert({ post_id: id, author_id: user.id, text: newComment })
+      .select(`*, profiles (id, nome, avatar_url)`)
+      .single();
+
+    if (error) {
+      toast.error('Erro ao enviar comentário.');
+    } else {
+      setComments([...comments, data as CommentType]);
+      setNewComment('');
+      toast.success('Comentário enviado!');
+    }
+    setCommentLoading(false);
+  };
+
+  const handleCommentDelete = async (commentId: string) => {
+    const confirmed = window.confirm('Tem certeza que deseja excluir este comentário?');
+    if (confirmed) {
+        const { error } = await supabase.from('comentarios').delete().match({ id: commentId });
+        if (error) {
+            toast.error('Erro ao excluir comentário.');
+        } else {
+            setComments(comments.filter(c => c.id !== commentId));
+            toast.success('Comentário excluído.');
+        }
+    }
+  }
+
+  if (loading) {
+    return <div className="flex justify-center items-center h-[calc(100vh-8rem)]"><Spinner size="lg" /></div>;
+  }
+
+  if (!post) {
+    return <p className="text-center text-gray-500 mt-8">Post não encontrado.</p>;
+  }
+
+  return (
+    <div>
+      <PostCard post={post} onPostDeleted={handlePostDeleted} />
+
+      <Card className="mt-6">
+        <CardContent className="p-4">
+          <h3 className="font-bold mb-4">Comentários</h3>
+          <form onSubmit={handleCommentSubmit} className="flex flex-col gap-2">
+            <Textarea
+              placeholder="Adicione um comentário..."
+              value={newComment}
+              onChange={(e) => setNewComment(e.target.value)}
+              disabled={commentLoading}
+              rows={2}
+            />
+            <Button type="submit" disabled={commentLoading || !newComment.trim()} className="self-end">
+              {commentLoading ? <Spinner size="sm" color="white" /> : 'Enviar'}
+            </Button>
+          </form>
+
+          <div className="mt-4 divide-y">
+            {comments.length > 0 ? (
+              comments.map(comment => <Comment key={comment.id} comment={comment} onDelete={handleCommentDelete} />)
+            ) : (
+              <p className="text-sm text-gray-500 text-center py-4">Nenhum comentário ainda.</p>
+            )}
+          </div>
+        </CardContent>
+      </Card>
+    </div>
+  );
+};
+
+export default PostDetail;

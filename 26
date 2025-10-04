@@ -1,0 +1,143 @@
+import { useEffect, useState } from 'react';
+import { useParams, useNavigate } from 'react-router-dom';
+import { supabase } from '@/lib/supabase';
+import { useAuth } from '@/contexts/AuthContext';
+import { Post as PostType, Profile as ProfileType } from '@/types';
+import { toast } from 'sonner';
+import Spinner from '@/components/ui/Spinner';
+import Avatar from '@/components/ui/Avatar';
+import Button from '@/components/ui/Button';
+import { Card, CardContent } from '@/components/ui/Card';
+
+const Profile = () => {
+  const { id } = useParams<{ id: string }>();
+  const { user } = useAuth();
+  const navigate = useNavigate();
+  const [profile, setProfile] = useState<ProfileType | null>(null);
+  const [posts, setPosts] = useState<PostType[]>([]);
+  const [followers, setFollowers] = useState<string[]>([]);
+  const [following, setFollowing] = useState<string[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  const isFollowing = user ? followers.includes(user.id) : false;
+  const isOwnProfile = user?.id === id;
+
+  useEffect(() => {
+    if (!id) {
+      navigate('/');
+      return;
+    }
+
+    const fetchData = async () => {
+      setLoading(true);
+
+      // Fetch profile
+      const { data: profileData, error: profileError } = await supabase
+        .from('profiles')
+        .select('*')
+        .eq('id', id)
+        .single();
+
+      if (profileError || !profileData) {
+        toast.error('Perfil não encontrado.');
+        navigate('/');
+        return;
+      }
+      setProfile(profileData);
+
+      // Fetch posts
+      const { data: postsData, error: postsError } = await supabase
+        .from('posts')
+        .select(`*, profiles!inner(id, nome, avatar_url), likes(user_id), comentarios(id)`)
+        .eq('author_id', id)
+        .order('created_at', { ascending: false });
+      
+      if (postsError) toast.error('Erro ao carregar posts.');
+      else setPosts(postsData as PostType[]);
+
+      // Fetch followers
+      const { data: followersData, error: followersError } = await supabase
+        .from('followers')
+        .select('follower_id')
+        .eq('following_id', id);
+      if (followersError) toast.error('Erro ao carregar seguidores.');
+      else setFollowers(followersData.map(f => f.follower_id));
+
+      // Fetch following
+      const { data: followingData, error: followingError } = await supabase
+        .from('followers')
+        .select('following_id')
+        .eq('follower_id', id);
+      if (followingError) toast.error('Erro ao carregar quem o perfil segue.');
+      else setFollowing(followingData.map(f => f.following_id));
+
+      setLoading(false);
+    };
+
+    fetchData();
+  }, [id, navigate]);
+
+  const handleFollow = async () => {
+    if (!user || isOwnProfile) return;
+
+    if (isFollowing) {
+        setFollowers(followers.filter(fId => fId !== user.id));
+        const { error } = await supabase.from('followers').delete().match({ follower_id: user.id, following_id: id });
+        if (error) {
+            setFollowers([...followers, user.id]);
+            toast.error('Erro ao deixar de seguir.');
+        }
+    } else {
+        setFollowers([...followers, user.id]);
+        const { error } = await supabase.from('followers').insert({ follower_id: user.id, following_id: id });
+        if (error) {
+            setFollowers(followers.filter(fId => fId !== user.id));
+            toast.error('Erro ao seguir.');
+        }
+    }
+  };
+
+  if (loading) {
+    return <div className="flex justify-center items-center h-[calc(100vh-8rem)]"><Spinner size="lg" /></div>;
+  }
+
+  if (!profile) {
+    return <p className="text-center text-gray-500 mt-8">Perfil não encontrado.</p>;
+  }
+
+  return (
+    <div>
+      <Card className="mb-6">
+        <CardContent className="p-6 flex flex-col sm:flex-row items-center gap-6">
+          <Avatar src={profile.avatar_url} alt={profile.nome} size="xl" />
+          <div className="flex-1 text-center sm:text-left">
+            <h2 className="text-2xl font-bold">{profile.nome}</h2>
+            <p className="text-gray-600 mt-1">{profile.bio || 'Nenhuma bio disponível.'}</p>
+            <div className="flex justify-center sm:justify-start gap-4 mt-4 text-sm">
+              <span><span className="font-bold">{posts.length}</span> posts</span>
+              <span><span className="font-bold">{followers.length}</span> seguidores</span>
+              <span><span className="font-bold">{following.length}</span> seguindo</span>
+            </div>
+          </div>
+          {!isOwnProfile && (
+            <Button onClick={handleFollow} variant={isFollowing ? 'outline' : 'default'}>
+              {isFollowing ? 'Deixar de Seguir' : 'Seguir'}
+            </Button>
+          )}
+        </CardContent>
+      </Card>
+
+      <h3 className="text-xl font-bold mb-4">Posts</h3>
+      <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
+        {posts.map(post => (
+          <div key={post.id} className="relative aspect-square">
+            <img src={post.image_url || 'https://img-wrapper.vercel.app/image?url=https://placehold.co/400x400/e2e8f0/e2e8f0'} alt={post.text} className="w-full h-full object-cover rounded-md" />
+          </div>
+        ))}
+        {posts.length === 0 && <p className="text-gray-500 col-span-full text-center">Este usuário ainda não publicou nada.</p>}
+      </div>
+    </div>
+  );
+};
+
+export default Profile;

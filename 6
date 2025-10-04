@@ -1,0 +1,30 @@
+import { Routes, Route } from 'react-router-dom';
+import { AuthProvider } from './contexts/AuthContext';
+import Login from './pages/Login';
+import SignUp from './pages/SignUp';
+import Feed from './pages/Feed';
+import Profile from './pages/Profile';
+import PostDetail from './pages/PostDetail';
+import ProtectedRoute from './components/layout/ProtectedRoute';
+import Header from './components/layout/Header';
+
+function App() {
+  return (
+    <AuthProvider>
+      <div className="min-h-screen bg-gray-50 text-gray-900">
+        <Header />
+        <main className="container mx-auto max-w-4xl p-4 pt-20">
+            <Routes>
+                <Route path="/login" element={<Login />} />
+                <Route path="/cadastro" element={<SignUp />} />
+                <Route path="/" element={<ProtectedRoute><Feed /></ProtectedRoute>} />
+                <Route path="/perfil/:id" element={<ProtectedRoute><Profile /></ProtectedRoute>} />
+                <Route path="/post/:id" element={<ProtectedRoute><PostDetail /></ProtectedRoute>} />
+            </Routes>
+        </main>
+      </div>
+    </AuthProvider>
+  );
+}
+
+export default App;

@@ -1,0 +1,138 @@
+/*
+# Criação do Esquema Inicial da Rede Social
+Este script estabelece a estrutura fundamental do banco de dados para a aplicação "Minha Rede Social". Ele cria as tabelas para perfis, posts, comentários e os relacionamentos de "curtidas" e "seguidores". Também implementa a segurança em nível de linha (RLS) para proteger os dados dos usuários e um gatilho para sincronizar perfis com a autenticação do Supabase.
+
+## Descrição da Query:
+- **Impacto:** Cria 5 novas tabelas (`profiles`, `posts`, `comentarios`, `likes`, `followers`) e habilita RLS em todas. Adiciona um gatilho no sistema de autenticação (`auth.users`). Não afeta dados existentes, pois é a configuração inicial.
+- **Riscos:** Baixo. Este é um script de configuração estrutural. A correta aplicação é crucial para o funcionamento do app.
+- **Precauções:** Nenhuma, pois é o primeiro script de migração.
+
+## Metadados:
+- Schema-Category: "Structural"
+- Impact-Level: "Medium"
+- Requires-Backup: false
+- Reversible: true (com um script de remoção)
+
+## Detalhes da Estrutura:
+- **Tabelas Criadas:** `public.profiles`, `public.posts`, `public.comentarios`, `public.likes`, `public.followers`.
+- **Relacionamentos:**
+  - `profiles.id` -> `auth.users.id`
+  - `posts.author_id` -> `profiles.id`
+  - `comentarios.author_id` -> `profiles.id`
+  - `comentarios.post_id` -> `posts.id`
+  - `likes.user_id` -> `profiles.id`
+  - `likes.post_id` -> `posts.id`
+  - `followers.follower_id` -> `profiles.id`
+  - `followers.following_id` -> `profiles.id`
+
+## Implicações de Segurança:
+- **RLS Status:** Habilitado em todas as novas tabelas.
+- **Mudanças de Política:** Adiciona políticas para permitir leitura pública e restringir escrita/modificação apenas aos proprietários dos dados.
+- **Requisitos de Auth:** Todas as operações de escrita (`INSERT`, `UPDATE`, `DELETE`) requerem um usuário autenticado.
+
+## Impacto de Performance:
+- **Índices:** Chaves primárias e estrangeiras criam índices automaticamente, otimizando as junções.
+- **Gatilhos:** Adiciona um gatilho `on_auth_user_created` que executa uma única inserção na tabela `profiles` após o cadastro de um novo usuário. O impacto é mínimo.
+*/
+
+-- 1. Tabela de Perfis de Usuário
+-- Armazena dados públicos dos usuários, vinculados à tabela de autenticação do Supabase.
+CREATE TABLE public.profiles (
+    id UUID PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
+    nome TEXT NOT NULL,
+    bio TEXT,
+    avatar_url TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+COMMENT ON TABLE public.profiles IS 'Perfis públicos dos usuários.';
+ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
+
+-- 2. Tabela de Posts
+-- Armazena os posts criados pelos usuários.
+CREATE TABLE public.posts (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    author_id UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+    text TEXT NOT NULL CHECK (char_length(text) > 0),
+    image_url TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+COMMENT ON TABLE public.posts IS 'Posts criados pelos usuários.';
+ALTER TABLE public.posts ENABLE ROW LEVEL SECURITY;
+CREATE INDEX posts_author_id_idx ON public.posts(author_id);
+
+-- 3. Tabela de Comentários
+-- Armazena os comentários feitos nos posts.
+CREATE TABLE public.comentarios (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    post_id UUID NOT NULL REFERENCES public.posts(id) ON DELETE CASCADE,
+    author_id UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+    text TEXT NOT NULL CHECK (char_length(text) > 0),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+COMMENT ON TABLE public.comentarios IS 'Comentários nos posts.';
+ALTER TABLE public.comentarios ENABLE ROW LEVEL SECURITY;
+CREATE INDEX comentarios_post_id_idx ON public.comentarios(post_id);
+
+-- 4. Tabela de Curtidas (Likes)
+-- Tabela de junção para o relacionamento muitos-para-muitos entre usuários e posts.
+CREATE TABLE public.likes (
+    user_id UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+    post_id UUID NOT NULL REFERENCES public.posts(id) ON DELETE CASCADE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (user_id, post_id)
+);
+COMMENT ON TABLE public.likes IS 'Registra as curtidas dos usuários nos posts.';
+ALTER TABLE public.likes ENABLE ROW LEVEL SECURITY;
+
+-- 5. Tabela de Seguidores (Followers)
+-- Tabela de junção para o relacionamento muitos-para-muitos de seguidores entre usuários.
+CREATE TABLE public.followers (
+    follower_id UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+    following_id UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (follower_id, following_id)
+);
+COMMENT ON TABLE public.followers IS 'Registra quem segue quem.';
+ALTER TABLE public.followers ENABLE ROW LEVEL SECURITY;
+
+-- 6. Gatilho para criação de perfil
+-- Cria automaticamente um perfil para um novo usuário que se cadastra.
+CREATE OR REPLACE FUNCTION public.handle_new_user()
+RETURNS TRIGGER AS $$
+BEGIN
+    INSERT INTO public.profiles (id, nome)
+    VALUES (new.id, new.raw_user_meta_data->>'nome');
+    RETURN new;
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER;
+
+CREATE TRIGGER on_auth_user_created
+    AFTER INSERT ON auth.users
+    FOR EACH ROW EXECUTE FUNCTION public.handle_new_user();
+
+-- 7. Políticas de Segurança (RLS)
+
+-- Perfis:
+CREATE POLICY "Perfis são públicos para visualização." ON public.profiles FOR SELECT USING (true);
+CREATE POLICY "Usuários podem criar seu próprio perfil." ON public.profiles FOR INSERT WITH CHECK (auth.uid() = id);
+CREATE POLICY "Usuários podem atualizar seu próprio perfil." ON public.profiles FOR UPDATE USING (auth.uid() = id);
+
+-- Posts:
+CREATE POLICY "Posts são públicos para visualização." ON public.posts FOR SELECT USING (true);
+CREATE POLICY "Usuários autenticados podem criar posts." ON public.posts FOR INSERT WITH CHECK (auth.uid() = author_id);
+CREATE POLICY "Usuários podem atualizar seus próprios posts." ON public.posts FOR UPDATE USING (auth.uid() = author_id);
+CREATE POLICY "Usuários podem deletar seus próprios posts." ON public.posts FOR DELETE USING (auth.uid() = author_id);
+
+-- Comentários:
+CREATE POLICY "Comentários são públicos para visualização." ON public.comentarios FOR SELECT USING (true);
+CREATE POLICY "Usuários autenticados podem criar comentários." ON public.comentarios FOR INSERT WITH CHECK (auth.uid() = author_id);
+CREATE POLICY "Usuários podem atualizar seus próprios comentários." ON public.comentarios FOR UPDATE USING (auth.uid() = author_id);
+CREATE POLICY "Usuários podem deletar seus próprios comentários." ON public.comentarios FOR DELETE USING (auth.uid() = author_id);
+
+-- Curtidas:
+CREATE POLICY "Curtidas são públicas para visualização." ON public.likes FOR SELECT USING (true);
+CREATE POLICY "Usuários podem curtir e descurtir posts." ON public.likes FOR ALL USING (auth.uid() = user_id);
+
+-- Seguidores:
+CREATE POLICY "Relações de seguidores são públicas para visualização." ON public.followers FOR SELECT USING (true);
+CREATE POLICY "Usuários podem seguir e deixar de seguir outros." ON public.followers FOR ALL USING (auth.uid() = follower_id);

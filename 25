@@ -1,0 +1,62 @@
+import { useEffect, useState } from 'react';
+import { supabase } from '@/lib/supabase';
+import { Post as PostType } from '@/types';
+import { toast } from 'sonner';
+import CreatePostForm from '@/components/posts/CreatePostForm';
+import PostCard from '@/components/posts/PostCard';
+import Spinner from '@/components/ui/Spinner';
+
+const Feed = () => {
+  const [posts, setPosts] = useState<PostType[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  const fetchPosts = async () => {
+    const { data, error } = await supabase
+      .from('posts')
+      .select(`
+        *,
+        profiles (id, nome, avatar_url),
+        likes (user_id),
+        comentarios (id)
+      `)
+      .order('created_at', { ascending: false });
+
+    if (error) {
+      toast.error('Erro ao carregar o feed.');
+    } else {
+      setPosts(data as PostType[]);
+    }
+    setLoading(false);
+  };
+
+  useEffect(() => {
+    fetchPosts();
+  }, []);
+
+  const handlePostDeleted = (postId: string) => {
+    setPosts(posts.filter(p => p.id !== postId));
+  };
+
+  if (loading) {
+    return (
+      <div className="flex justify-center items-center h-[calc(100vh-8rem)]">
+        <Spinner size="lg" />
+      </div>
+    );
+  }
+
+  return (
+    <div>
+      <CreatePostForm onPostCreated={fetchPosts} />
+      {posts.length === 0 ? (
+        <p className="text-center text-gray-500 mt-8">Nenhum post ainda. Seja o primeiro a publicar!</p>
+      ) : (
+        posts.map((post) => (
+          <PostCard key={post.id} post={post} onPostDeleted={handlePostDeleted} />
+        ))
+      )}
+    </div>
+  );
+};
+
+export default Feed;

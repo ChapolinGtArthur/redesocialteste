@@ -1,0 +1,13 @@
+import { Database } from './supabase';
+
+export type Profile = Database['public']['Tables']['profiles']['Row'];
+
+export type Post = Database['public']['Tables']['posts']['Row'] & {
+  profiles: Pick<Profile, 'nome' | 'avatar_url' | 'id'>;
+  likes: { user_id: string }[];
+  comentarios: { id: string }[];
+};
+
+export type Comment = Database['public']['Tables']['comentarios']['Row'] & {
+    profiles: Pick<Profile, 'nome' | 'avatar_url' | 'id'>;
+};
